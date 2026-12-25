@@ -14,7 +14,7 @@
 param([switch]$DryRun)
 
 $ErrorActionPreference = 'Stop'
-$script:Version = '0.2.3'
+$script:Version = '0.2.4'
 
 Add-Type -AssemblyName PresentationFramework
 
