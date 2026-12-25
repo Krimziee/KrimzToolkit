@@ -160,12 +160,6 @@ function Add-ToolTab {
     $tab.Button = $button
     $tab.Dot    = $dot
 
-    # Page file: the tool's own page, or the placeholder until its phase is done
-    $pageFile = if ($tab.Folder) { Join-Path $tab.Folder 'modules\Page.ps1' }
-    $usePlaceholder = -not ($pageFile -and (Test-Path -LiteralPath $pageFile))
-    if ($usePlaceholder) { $pageFile = Join-Path $Root 'pages\Placeholder.ps1' }
-    $pageRoot = if ($usePlaceholder) { $Root } else { $tab.Folder }
-
     # SetBusy is bound to this tab; pages call & $Shell.SetBusy $true
     $setBusy = {
         param([bool]$Busy)
@@ -174,12 +168,14 @@ function Add-ToolTab {
     }.GetNewClosure()
     $shellForPage = @{ Window = $script:Shell.Window; SetBusy = $setBusy; IsAdmin = $IsAdmin; DryRun = $DryRun }
 
-    $tab.PageRoot       = $pageRoot
-    $tab.UsePlaceholder = $usePlaceholder
-    $tab.ShellForPage   = $shellForPage
+    $tab.ShellForPage = $shellForPage
     $shellForPage.Prefetch = $null
 
     try {
+        $pageFile = if ($tab.Folder) { Join-Path $tab.Folder 'modules\Page.ps1' }
+        if (-not $pageFile -or -not (Test-Path -LiteralPath $pageFile)) {
+            throw "Its files are missing (the $($Info.Folder) folder). Download Krimz's Toolkit again to get them back."
+        }
         # Private module: nothing is exported, so pages can't overwrite each other's functions
         $tab.Module = New-Module -Name "KrimzToolkit.$($Info.Key)" -ArgumentList $pageFile -ScriptBlock {
             param($file)
@@ -187,7 +183,7 @@ function Add-ToolTab {
             Export-ModuleMember -Function @() -Variable @()
         }
         # Slow reading (hardware, network) starts now, in the background, while the window opens
-        try { $shellForPage.Prefetch = Invoke-PageFunction $tab 'Start-ToolPrefetch' @{ Root = $pageRoot } } catch { $shellForPage.Prefetch = $null }
+        try { $shellForPage.Prefetch = Invoke-PageFunction $tab 'Start-ToolPrefetch' @{ Root = $tab.Folder } } catch { $shellForPage.Prefetch = $null }
     } catch {
         $tab.Module = $null
         $tab.LoadError = $_.Exception.Message
@@ -221,9 +217,7 @@ function Build-ToolPage {
     $info = $Tab.Info
     try {
         if ($Tab.LoadError) { throw $Tab.LoadError }
-        $arguments = @{ Root = $Tab.PageRoot; Shell = $Tab.ShellForPage }
-        if ($Tab.UsePlaceholder) { $arguments.Tool = $info; $arguments.ToolFolder = $Tab.Folder }
-        $Tab.Page = Invoke-PageFunction $Tab 'New-ToolPage' $arguments
+        $Tab.Page = Invoke-PageFunction $Tab 'New-ToolPage' @{ Root = $Tab.Folder; Shell = $Tab.ShellForPage }
         if (-not ($Tab.Page -is [System.Windows.UIElement])) { throw 'New-ToolPage did not return a page.' }
     } catch {
         $Tab.Module = $null
